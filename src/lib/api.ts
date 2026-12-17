@@ -976,6 +976,12 @@ export interface OutreachSettings {
   verification_required: boolean;
   verification_grace_days: number;
   verification_enforced_since: string | null;
+  from_name: string | null;
+  from_email: string | null;
+  /** The system sender, used when from_email is not set. */
+  default_from: string;
+  /** Domain verified for sending; from_email must be on it. */
+  sending_domain: string;
   reply_to_email: string | null;
   daily_send_limit: number;
   min_hours_between_emails: number;
@@ -1020,8 +1026,20 @@ export async function getOutreach(): Promise<OutreachOverview> {
 
 export async function updateOutreachSettings(
   data: Partial<
-    Omit<OutreachSettings, "verification_enforced_since" | "reply_to_email">
-  > & { reply_to_email?: string; clear_reply_to?: boolean },
+    Pick<
+      OutreachSettings,
+      | "verification_required"
+      | "verification_grace_days"
+      | "daily_send_limit"
+      | "min_hours_between_emails"
+    >
+  > & {
+    from_name?: string;
+    from_email?: string;
+    clear_from?: boolean;
+    reply_to_email?: string;
+    clear_reply_to?: boolean;
+  },
 ): Promise<OutreachSettings> {
   return request("/v1/admin/outreach/settings", {
     method: "PUT",

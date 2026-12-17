@@ -316,6 +316,8 @@ function SendingRules({
   onSaved: () => Promise<void>;
 }) {
   const { settings } = overview;
+  const [fromName, setFromName] = useState(settings.from_name ?? "");
+  const [fromEmail, setFromEmail] = useState(settings.from_email ?? "");
   const [replyTo, setReplyTo] = useState(settings.reply_to_email ?? "");
   const [limit, setLimit] = useState(settings.daily_send_limit);
   const [spacing, setSpacing] = useState(settings.min_hours_between_emails);
@@ -327,7 +329,11 @@ function SendingRules({
     setError(null);
     try {
       const trimmed = replyTo.trim();
+      const sender = fromEmail.trim();
       await updateOutreachSettings({
+        ...(sender
+          ? { from_email: sender, from_name: fromName.trim() }
+          : { clear_from: true }),
         ...(trimmed ? { reply_to_email: trimmed } : { clear_reply_to: true }),
         daily_send_limit: limit,
         min_hours_between_emails: spacing,
@@ -346,6 +352,33 @@ function SendingRules({
       title="Sending rules"
       description="Apply to every lifecycle email. Keeping volume steady protects the domain's sending reputation."
     >
+      <div className="grid gap-4 md:grid-cols-2 mb-4">
+        <Field
+          label="Sender name"
+          hint="Shown as the sender in the inbox."
+        >
+          <input
+            type="text"
+            value={fromName}
+            maxLength={100}
+            placeholder="AgentCost"
+            onChange={(e) => setFromName(e.target.value)}
+            className={inputClass}
+          />
+        </Field>
+        <Field
+          label="Sender address"
+          hint={`Must be on ${settings.sending_domain}. No mailbox is needed. Leave empty to use ${settings.default_from}. Account emails such as password resets always use that address.`}
+        >
+          <input
+            type="email"
+            value={fromEmail}
+            placeholder={`team@${settings.sending_domain}`}
+            onChange={(e) => setFromEmail(e.target.value)}
+            className={inputClass}
+          />
+        </Field>
+      </div>
       <div className="grid gap-4 md:grid-cols-3">
         <Field
           label="Reply-to address"
