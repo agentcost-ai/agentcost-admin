@@ -37,6 +37,7 @@ import {
   Mail,
   Save,
 } from "lucide-react";
+import { UserLifecyclePanel } from "@/components/lifecycle/UserLifecyclePanel";
 
 export default function UserDetailPage() {
   const params = useParams();
@@ -371,6 +372,12 @@ export default function UserDetailPage() {
           </div>
         </div>
       </div>
+
+      <UserLifecyclePanel
+        userId={userId}
+        email={user.email}
+        onChanged={loadUser}
+      />
 
       {/* Milestones */}
       {user.milestones && user.milestones.length > 0 && (

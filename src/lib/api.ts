@@ -259,6 +259,7 @@ export interface AdminUser {
   milestone_badge: string | null;
   created_at: string | null;
   last_login_at: string | null;
+  product_emails_opted_out?: boolean;
 }
 
 export interface UserListResponse {
@@ -272,6 +273,7 @@ export async function listUsers(params: {
   search?: string;
   is_active?: boolean;
   is_superuser?: boolean;
+  email_verified?: boolean;
   limit?: number;
   offset?: number;
   sort?: string;
@@ -283,6 +285,8 @@ export async function listUsers(params: {
     qs.set("is_active", String(params.is_active));
   if (params.is_superuser !== undefined)
     qs.set("is_superuser", String(params.is_superuser));
+  if (params.email_verified !== undefined)
+    qs.set("email_verified", String(params.email_verified));
   if (params.limit) qs.set("limit", String(params.limit));
   if (params.offset) qs.set("offset", String(params.offset));
   if (params.sort) qs.set("sort", params.sort);
@@ -952,4 +956,203 @@ export async function getAdminAuditLog(params: {
 /** Per-page tally of the public docs' "Was this page helpful?" votes. */
 export async function getDocsFeedback(): Promise<DocsFeedbackSummary> {
   return request<DocsFeedbackSummary>("/v1/admin/docs-feedback");
+}
+
+// ---------------------------------------------------------------------------
+// Lifecycle emails and verification policy
+// ---------------------------------------------------------------------------
+
+export type LifecycleKind =
+  | "verify_final"
+  | "verify_reminder"
+  | "activation"
+  | "check_in"
+  | "reengagement";
+
+/** A campaign kind, or "custom" for a one-off message. */
+export type ComposeKind = LifecycleKind | "custom";
+
+export interface OutreachSettings {
+  verification_required: boolean;
+  verification_grace_days: number;
+  verification_enforced_since: string | null;
+  reply_to_email: string | null;
+  daily_send_limit: number;
+  min_hours_between_emails: number;
+}
+
+export interface LifecycleCampaign {
+  kind: LifecycleKind;
+  name: string;
+  description: string;
+  /** Contains "{n}" for the delay. */
+  trigger: string;
+  category: "account" | "product";
+  has_button: boolean;
+  needs_reply_to: boolean;
+  max_delay_days: number;
+  enabled: boolean;
+  enabled_at: string | null;
+  delay_days: number;
+  subject: string;
+  body: string;
+  cta_label: string | null;
+  is_default_copy: boolean;
+  updated_at: string | null;
+}
+
+export interface OutreachOverview {
+  settings: OutreachSettings;
+  campaigns: LifecycleCampaign[];
+  placeholders: { key: string; description: string }[];
+  stats: {
+    unverified_accounts: number;
+    restricted_now: number;
+    restricting_within_7_days: number;
+    opted_out: number;
+    sent_last_30_days: Record<string, number>;
+  };
+}
+
+export async function getOutreach(): Promise<OutreachOverview> {
+  return request("/v1/admin/outreach");
+}
+
+export async function updateOutreachSettings(
+  data: Partial<
+    Omit<OutreachSettings, "verification_enforced_since" | "reply_to_email">
+  > & { reply_to_email?: string; clear_reply_to?: boolean },
+): Promise<OutreachSettings> {
+  return request("/v1/admin/outreach/settings", {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateCampaign(
+  kind: LifecycleKind,
+  data: Partial<
+    Pick<
+      LifecycleCampaign,
+      "enabled" | "delay_days" | "subject" | "body" | "cta_label"
+    >
+  >,
+): Promise<LifecycleCampaign> {
+  return request(`/v1/admin/outreach/campaigns/${kind}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function resetCampaign(
+  kind: LifecycleKind,
+): Promise<LifecycleCampaign> {
+  return request(`/v1/admin/outreach/campaigns/${kind}/reset`, {
+    method: "POST",
+  });
+}
+
+export interface ComposeInput {
+  kind: ComposeKind;
+  subject: string;
+  body: string;
+  cta_label?: string | null;
+}
+
+export async function previewEmail(
+  data: ComposeInput & { user_id?: string },
+): Promise<{ subject: string; html: string; recipient: string }> {
+  return request("/v1/admin/outreach/preview", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function sendTestEmail(
+  data: ComposeInput,
+): Promise<{ recipient: string }> {
+  return request("/v1/admin/outreach/test", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export interface SendResult {
+  sent: { user_id: string; email: string }[];
+  failed: { user_id: string; email: string }[];
+  skipped: { user_id: string; email: string; reason: string }[];
+}
+
+export async function sendLifecycleEmail(
+  data: ComposeInput & { user_ids: string[] },
+): Promise<SendResult> {
+  return request("/v1/admin/outreach/send", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export interface LifecycleSend {
+  id: string;
+  user_id: string;
+  email: string;
+  kind: string;
+  trigger: "auto" | "manual";
+  subject: string;
+  status: "sending" | "sent" | "failed";
+  created_at: string | null;
+}
+
+export async function listLifecycleSends(params: {
+  kind?: string;
+  user_id?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<{
+  items: LifecycleSend[];
+  total: number;
+  limit: number;
+  offset: number;
+}> {
+  const qs = new URLSearchParams();
+  if (params.kind) qs.set("kind", params.kind);
+  if (params.user_id) qs.set("user_id", params.user_id);
+  if (params.limit) qs.set("limit", String(params.limit));
+  if (params.offset) qs.set("offset", String(params.offset));
+  return request(`/v1/admin/outreach/sends?${qs.toString()}`);
+}
+
+export interface UserVerificationState {
+  user_id: string;
+  email_verified: boolean;
+  verification_deadline: string | null;
+  verification_required: boolean;
+  deadline_overridden: boolean;
+  policy_enabled: boolean;
+  verification_sent_at: string | null;
+  product_emails_opted_out_at: string | null;
+}
+
+export async function getUserVerification(
+  userId: string,
+): Promise<UserVerificationState> {
+  return request(`/v1/admin/outreach/users/${userId}`);
+}
+
+export async function extendVerificationDeadline(
+  userId: string,
+  days: number,
+): Promise<UserVerificationState> {
+  return request(`/v1/admin/outreach/users/${userId}/extend`, {
+    method: "POST",
+    body: JSON.stringify({ days }),
+  });
+}
+
+export async function verifyUserEmail(
+  userId: string,
+): Promise<UserVerificationState> {
+  return request(`/v1/admin/outreach/users/${userId}/verify`, {
+    method: "POST",
+  });
 }

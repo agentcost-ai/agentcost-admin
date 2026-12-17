@@ -13,6 +13,7 @@ import {
   BarChart3,
   AlertTriangle,
   MessageSquare,
+  MailCheck,
   ScrollText,
   LogOut,
   Grid2x2Plus,
@@ -35,6 +36,7 @@ const NAV_SECTIONS = [
     label: "Manage",
     items: [
       { href: "/users", label: "Users", icon: Users },
+      { href: "/lifecycle", label: "Lifecycle Emails", icon: MailCheck },
       { href: "/projects", label: "Projects", icon: FolderKey },
       { href: "/pricing", label: "Pricing", icon: DollarSign },
       { href: "/feedback", label: "Feedback", icon: MessageSquare },
