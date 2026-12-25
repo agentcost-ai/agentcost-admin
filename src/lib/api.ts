@@ -976,6 +976,8 @@ export interface OutreachSettings {
   verification_required: boolean;
   verification_grace_days: number;
   verification_enforced_since: string | null;
+  /** Unused unconfirmed accounts are removed after this many days; 0 = never. */
+  unconfirmed_cleanup_days: number;
   from_name: string | null;
   from_email: string | null;
   /** The system sender, used when from_email is not set. */
@@ -1016,6 +1018,8 @@ export interface OutreachOverview {
     restricted_now: number;
     restricting_within_7_days: number;
     opted_out: number;
+    /** Accounts the next cleanup run would remove. */
+    cleanup_candidates: number;
     sent_last_30_days: Record<string, number>;
   };
 }
@@ -1030,6 +1034,7 @@ export async function updateOutreachSettings(
       OutreachSettings,
       | "verification_required"
       | "verification_grace_days"
+      | "unconfirmed_cleanup_days"
       | "daily_send_limit"
       | "min_hours_between_emails"
     >

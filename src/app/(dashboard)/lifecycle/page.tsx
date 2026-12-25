@@ -188,6 +188,7 @@ function VerificationPolicy({
   const { settings, stats } = overview;
   const [required, setRequired] = useState(settings.verification_required);
   const [days, setDays] = useState(settings.verification_grace_days);
+  const [cleanupDays, setCleanupDays] = useState(settings.unconfirmed_cleanup_days);
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -195,11 +196,13 @@ function VerificationPolicy({
   useEffect(() => {
     setRequired(settings.verification_required);
     setDays(settings.verification_grace_days);
-  }, [settings.verification_required, settings.verification_grace_days]);
+    setCleanupDays(settings.unconfirmed_cleanup_days);
+  }, [settings.verification_required, settings.verification_grace_days, settings.unconfirmed_cleanup_days]);
 
   const dirty =
     required !== settings.verification_required ||
-    days !== settings.verification_grace_days;
+    days !== settings.verification_grace_days ||
+    cleanupDays !== settings.unconfirmed_cleanup_days;
   const turningOn = required && !settings.verification_required;
   const firstDeadline = new Date(Date.now() + days * 86_400_000);
 
@@ -210,6 +213,7 @@ function VerificationPolicy({
       await updateOutreachSettings({
         verification_required: required,
         verification_grace_days: days,
+        unconfirmed_cleanup_days: cleanupDays,
       });
       await onSaved();
     } catch (err) {
@@ -249,6 +253,28 @@ function VerificationPolicy({
               />
               <span className="text-sm text-zinc-500">days</span>
             </div>
+          </Field>
+          <Field
+            label="Remove unused unconfirmed accounts"
+            hint="Deletes accounts that never confirmed, never sent any usage and belong to no team, so an address someone else signed up with is freed. Accounts with an extended deadline are kept. Set 0 to turn off."
+          >
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-zinc-500">after</span>
+              <input
+                type="number"
+                min={0}
+                max={365}
+                value={cleanupDays}
+                onChange={(e) => setCleanupDays(Math.max(0, Math.min(365, Number(e.target.value) || 0)))}
+                className={`${inputClass} w-24`}
+              />
+              <span className="text-sm text-zinc-500">days</span>
+            </div>
+            <p className="mt-1.5 text-xs text-zinc-500">
+              {settings.unconfirmed_cleanup_days > 0
+                ? `${stats.cleanup_candidates} account(s) match now. Removal runs hourly.`
+                : "Off."}
+            </p>
           </Field>
           <div className="flex items-center gap-3">
             <button
