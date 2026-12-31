@@ -38,6 +38,8 @@ import {
   Save,
 } from "lucide-react";
 import { UserLifecyclePanel } from "@/components/lifecycle/UserLifecyclePanel";
+import { UserActivity } from "@/components/users/UserActivity";
+import { methodLabel } from "@/components/ui/user-status";
 
 export default function UserDetailPage() {
   const params = useParams();
@@ -67,6 +69,8 @@ export default function UserDetailPage() {
     confirmLabel?: string;
   }>({ open: false, title: "", message: "", action: async () => {} });
   const [modalLoading, setModalLoading] = useState(false);
+  // Bumped after an admin action so the timeline and sessions reload too.
+  const [activityKey, setActivityKey] = useState(0);
 
   const loadUser = useCallback(async () => {
     setLoading(true);
@@ -92,6 +96,7 @@ export default function UserDetailPage() {
       // If the action signals "deleted", skip reloading (user no longer exists)
       if (result !== "deleted") {
         loadUser();
+        setActivityKey((k) => k + 1);
       }
     } catch (err) {
       console.error("Action failed:", err);
@@ -162,17 +167,18 @@ export default function UserDetailPage() {
               onClick={() => setShowEmail(!showEmail)}
               className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-zinc-400 border border-zinc-800 rounded hover:text-zinc-200 transition-colors"
             >
-              <Mail className="w-3 h-3" /> Email User
+              <Mail className="w-3 h-3" /> Email
             </button>
             <button
               onClick={() =>
                 setModal({
                   open: true,
-                  title: user.is_active ? "Disable User" : "Enable User",
+                  title: user.is_active ? "Disable account" : "Enable account",
                   message: user.is_active
-                    ? `Disable ${user.email}? All sessions will be revoked.`
-                    : `Re-enable access for ${user.email}?`,
+                    ? `${user.email} will be signed out everywhere and can't sign in until enabled. Their data and projects stay as they are.`
+                    : `${user.email} will be able to sign in again.`,
                   variant: user.is_active ? "danger" : "primary",
+                  confirmLabel: user.is_active ? "Disable" : "Enable",
                   action: async () => {
                     await updateUser(userId, { is_active: !user.is_active });
                   },
@@ -198,9 +204,10 @@ export default function UserDetailPage() {
               onClick={() =>
                 setModal({
                   open: true,
-                  title: "Revoke All Sessions",
-                  message: `Invalidate all active sessions for ${user.email}?`,
+                  title: "Sign out everywhere",
+                  message: `${user.email} will be signed out of every browser and must sign in again.`,
                   variant: "danger",
+                  confirmLabel: "Sign out",
                   action: async () => {
                     await revokeUserSessions(userId);
                   },
@@ -208,17 +215,17 @@ export default function UserDetailPage() {
               }
               className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-zinc-400 border border-zinc-800 rounded hover:text-zinc-200 transition-colors"
             >
-              <KeyRound className="w-3 h-3" /> Revoke Sessions
+              <KeyRound className="w-3 h-3" /> Sign out everywhere
             </button>
             {!user.is_superuser && (
               <button
                 onClick={() =>
                   setModal({
                     open: true,
-                    title: "Delete User Permanently",
-                    message: `This will permanently delete ${user.email} and all their sessions and memberships. Owned projects will be orphaned. This action cannot be undone.`,
+                    title: "Delete account",
+                    message: `${user.email} is signed out now and emailed a notice. If they don't sign in before the grace period ends, the account, its projects and all their data are permanently deleted.`,
                     variant: "danger",
-                    confirmLabel: "Delete Permanently",
+                    confirmLabel: "Delete account",
                     action: async () => {
                       await deleteUser(userId);
                       router.push("/users");
@@ -237,18 +244,23 @@ export default function UserDetailPage() {
 
       {/* Status badges */}
       <div className="flex flex-wrap items-center gap-2 mb-6">
-        <Badge variant={user.is_active ? "success" : "danger"}>
-          {user.is_active ? "Active" : "Disabled"}
-        </Badge>
-        {user.is_superuser && <Badge variant="warning">Superuser</Badge>}
+        {user.is_deleted ? (
+          <Badge variant="danger">Scheduled for deletion</Badge>
+        ) : (
+          <Badge variant={user.is_active ? "success" : "danger"}>
+            {user.is_active ? "Active" : "Disabled"}
+          </Badge>
+        )}
+        {user.is_superuser && <Badge variant="warning">Admin</Badge>}
         <Badge variant={user.email_verified ? "success" : "default"}>
-          {user.email_verified ? "Email Verified" : "Unverified"}
+          {user.email_verified ? "Email confirmed" : "Unconfirmed email"}
         </Badge>
+        <Badge>{methodLabel(methodOf(user.auth_provider))}</Badge>
         {user.milestone_badge && (
           <MilestoneBadgeDisplay badge={user.milestone_badge} />
         )}
         <span className="text-xs text-zinc-500 ml-2">
-          {user.active_sessions} active session(s)
+          {user.active_sessions === 1 ? "Signed in on 1 device" : `Signed in on ${user.active_sessions} devices`}
         </span>
       </div>
 
@@ -305,15 +317,17 @@ export default function UserDetailPage() {
           label="Tokens"
           value={formatNumber(user.usage.total_tokens)}
         />
-        <StatCard label="Cost" value={formatCost(user.usage.total_cost)} />
-        <StatCard label="Owned Projects" value={user.owned_projects.length} />
+        <StatCard label="Spend tracked" value={formatCost(user.usage.total_cost)} />
+        <StatCard label="Projects owned" value={user.owned_projects.length} />
       </div>
+
+      <UserActivity userId={userId} refreshKey={activityKey} />
 
       {/* Metadata */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-6">
         <div className="border border-zinc-800/50 rounded-xl p-4 sm:p-5 bg-zinc-900/30">
           <div className="text-[11px] uppercase tracking-wider text-zinc-500 font-medium mb-3">
-            Account Details
+            Account details
           </div>
           <div className="space-y-1.5 text-sm">
             <div className="flex justify-between gap-3">
@@ -337,9 +351,15 @@ export default function UserDetailPage() {
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-zinc-500">Last Login</span>
+              <span className="text-zinc-500">Last sign-in</span>
               <span className="text-zinc-300">
                 {formatDateTime(user.last_login_at)}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-zinc-500">Last active</span>
+              <span className="text-zinc-300">
+                {formatDateTime(user.last_active_at)}
               </span>
             </div>
           </div>
@@ -348,7 +368,7 @@ export default function UserDetailPage() {
         {/* Admin notes */}
         <div className="border border-zinc-800/50 rounded-xl p-4 sm:p-5 bg-zinc-900/30">
           <div className="text-[11px] uppercase tracking-wider text-zinc-500 font-medium mb-3">
-            Admin Notes (Internal)
+            Internal notes
           </div>
           <textarea
             value={notes}
@@ -364,7 +384,7 @@ export default function UserDetailPage() {
               className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-zinc-400 hover:text-zinc-200 border border-zinc-800 rounded transition-colors disabled:opacity-50"
             >
               <Save className="w-3 h-3" />
-              {notesSaving ? "Saving..." : "Save Notes"}
+              {notesSaving ? "Saving…" : "Save notes"}
             </button>
             {notesSaved && (
               <span className="text-xs text-emerald-400">Saved</span>
@@ -414,7 +434,7 @@ export default function UserDetailPage() {
       {user.owned_projects.length > 0 && (
         <div className="mb-6">
           <h3 className="text-xs uppercase tracking-wider text-zinc-500 mb-3">
-            Owned Projects
+            Projects owned
           </h3>
           <DataTable>
             <Thead>
@@ -451,7 +471,7 @@ export default function UserDetailPage() {
       {user.memberships.length > 0 && (
         <div>
           <h3 className="text-xs uppercase tracking-wider text-zinc-500 mb-3">
-            Project Memberships
+            Member of
           </h3>
           <DataTable>
             <Thead>
@@ -490,6 +510,11 @@ export default function UserDetailPage() {
       />
     </div>
   );
+}
+
+function methodOf(provider: string | null | undefined) {
+  const p = (provider ?? "email").toLowerCase();
+  return p.startsWith("google") ? "google" : p.startsWith("github") ? "github" : "email";
 }
 
 function MilestoneBadgeDisplay({ badge }: { badge: string }) {

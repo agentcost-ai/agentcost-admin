@@ -306,7 +306,7 @@ function NeedsAttention({ attention }: { attention: InsightsSummary["attention"]
     {
       count: attention.suspicious_ips_7d,
       label: "IP addresses with 3+ sign-ups this week",
-      href: "/users",
+      href: "/security",
       icon: ShieldAlert,
     },
   ].filter((i) => i.count > 0);

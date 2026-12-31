@@ -241,6 +241,78 @@ export async function getPlatformTimeseries(
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
+// Security
+// ---------------------------------------------------------------------------
+
+export type SecurityKind =
+  | "signup_blocked_email"
+  | "signup_blocked_bot"
+  | "signup_existing_address"
+  | "signup_cancelled"
+  | "login_failed"
+  | "login_locked"
+  | "confirm_took_over"
+  | "oauth_claimed_unconfirmed";
+
+export interface SecurityOverview {
+  days: number;
+  counts: Record<SecurityKind, number>;
+  labels: Record<SecurityKind, string>;
+  signup_clusters: {
+    ip_address: string;
+    accounts: number;
+    first: string | null;
+    last: string | null;
+    users: {
+      id: string;
+      email: string;
+      created_at: string | null;
+      email_verified: boolean;
+      is_active: boolean;
+      is_deleted: boolean;
+    }[];
+  }[];
+  repeated_failures: { email: string; attempts: number; ips: number; last: string | null }[];
+  google_with_password: {
+    id: string;
+    email: string;
+    name: string | null;
+    created_at: string | null;
+    last_login_at: string | null;
+    is_active: boolean;
+  }[];
+}
+
+export async function getSecurityOverview(days = 7): Promise<SecurityOverview> {
+  return request(`/v1/admin/security/overview?days=${days}`);
+}
+
+export interface SecurityEventEntry {
+  id: string;
+  kind: SecurityKind;
+  label: string;
+  email: string | null;
+  user_id: string | null;
+  ip_address: string | null;
+  user_agent: string | null;
+  created_at: string | null;
+}
+
+export async function listSecurityEvents(params: {
+  kind?: SecurityKind;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<{ items: SecurityEventEntry[]; total: number; limit: number; offset: number }> {
+  const qs = new URLSearchParams();
+  if (params.kind) qs.set("kind", params.kind);
+  if (params.search) qs.set("search", params.search);
+  if (params.limit) qs.set("limit", String(params.limit));
+  if (params.offset) qs.set("offset", String(params.offset));
+  return request(`/v1/admin/security/events?${qs.toString()}`);
+}
+
+// ---------------------------------------------------------------------------
 // Insights (overview) and search
 // ---------------------------------------------------------------------------
 
@@ -444,11 +516,14 @@ export interface UserDetail {
   is_active: boolean;
   is_superuser: boolean;
   email_verified: boolean;
+  auth_provider: string | null;
   admin_notes: string | null;
   user_number: number | null;
   milestone_badge: string | null;
   created_at: string | null;
   last_login_at: string | null;
+  last_active_at: string | null;
+  is_deleted: boolean;
   active_sessions: number;
   owned_projects: {
     id: string;
@@ -469,6 +544,39 @@ export interface UserDetail {
 
 export async function getUserDetail(userId: string): Promise<UserDetail> {
   return request(`/v1/admin/users/${userId}`);
+}
+
+export interface UserActivity {
+  signup: {
+    ip_address: string | null;
+    user_agent: string | null;
+    at: string | null;
+    method: SignupMethod;
+  };
+  sessions: {
+    id: string;
+    device: string | null;
+    ip_address: string | null;
+    created_at: string | null;
+    last_used_at: string | null;
+    active: boolean;
+  }[];
+  usage_series: { date: string; events: number; cost: number }[];
+  first_event_at: string | null;
+  timeline: {
+    at: string;
+    kind: "account" | "usage" | "session" | "email" | "admin" | "security" | "feedback";
+    title: string;
+    detail: string | null;
+  }[];
+}
+
+export async function getUserActivity(userId: string): Promise<UserActivity> {
+  return request(`/v1/admin/users/${userId}/activity`);
+}
+
+export async function revokeUserSession(userId: string, sessionId: string): Promise<void> {
+  await request(`/v1/admin/users/${userId}/sessions/${sessionId}/revoke`, { method: "POST" });
 }
 
 export async function updateUser(

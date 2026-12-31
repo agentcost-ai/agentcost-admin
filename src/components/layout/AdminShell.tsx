@@ -21,6 +21,7 @@ import {
   Menu,
   X,
   Search,
+  ShieldAlert,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CommandPalette } from "@/components/layout/CommandPalette";
@@ -48,6 +49,7 @@ const NAV_SECTIONS = [
     label: "Operations",
     items: [
       { href: "/system", label: "System", icon: Activity },
+      { href: "/security", label: "Security", icon: ShieldAlert },
       { href: "/incidents", label: "Incidents", icon: AlertTriangle },
       { href: "/audit-log", label: "Audit Log", icon: ScrollText },
     ],
