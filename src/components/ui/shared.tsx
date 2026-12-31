@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { ReactNode } from "react";
 import { Search } from "lucide-react";
@@ -11,6 +12,8 @@ interface StatCardProps {
   value: string | number;
   sub?: string;
   trend?: { value: number; label?: string };
+  /** Makes the whole card a link, e.g. to the filtered list behind the number. */
+  href?: string;
   className?: string;
 }
 
@@ -19,15 +22,11 @@ export function StatCard({
   value,
   sub,
   trend,
+  href,
   className,
 }: StatCardProps) {
-  return (
-    <div
-      className={cn(
-        "group relative px-5 py-4 rounded-xl border border-zinc-800/50 bg-zinc-900/40 hover:border-zinc-700/60 hover:bg-zinc-900/60",
-        className,
-      )}
-    >
+  const body = (
+    <>
       <div className="text-[11px] uppercase tracking-wider text-zinc-500 mb-1.5 font-medium">
         {label}
       </div>
@@ -48,7 +47,95 @@ export function StatCard({
         )}
       </div>
       {sub && <div className="text-[11px] text-zinc-500 mt-1">{sub}</div>}
+    </>
+  );
+  const classes = cn(
+    "group relative block px-5 py-4 rounded-xl border border-zinc-800/50 bg-zinc-900/40 transition-colors hover:border-zinc-700/60 hover:bg-zinc-900/60",
+    className,
+  );
+  return href ? (
+    <Link href={href} className={classes}>
+      {body}
+    </Link>
+  ) : (
+    <div className={classes}>{body}</div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Segmented - small set of mutually exclusive options (e.g. a date range)    */
+/* -------------------------------------------------------------------------- */
+
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  label: string;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="inline-flex rounded-lg border border-zinc-800 bg-zinc-900/60 p-0.5"
+    >
+      {options.map((o) => (
+        <button
+          key={o.value}
+          role="radio"
+          aria-checked={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={cn(
+            "px-2.5 py-1 text-xs rounded-md transition-colors",
+            value === o.value
+              ? "bg-zinc-800 text-zinc-100"
+              : "text-zinc-500 hover:text-zinc-300",
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
     </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*  FilterSelect                                                               */
+/* -------------------------------------------------------------------------- */
+
+export function FilterSelect<T extends string>({
+  value,
+  onChange,
+  options,
+  label,
+  className,
+}: {
+  value: T;
+  onChange: (value: T) => void;
+  options: { value: T; label: string }[];
+  label: string;
+  className?: string;
+}) {
+  return (
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value as T)}
+      aria-label={label}
+      className={cn(
+        "px-3 py-2 text-sm bg-zinc-900/80 border border-zinc-800 rounded-lg text-zinc-300 focus:outline-none focus:border-blue-500/50",
+        className,
+      )}
+    >
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
   );
 }
 

@@ -111,6 +111,32 @@ async function request<T = unknown>(
   return response.json() as Promise<T>;
 }
 
+/** Fetch an authenticated file and hand it to the browser as a download. */
+async function download(path: string): Promise<void> {
+  const send = (token: string | null) =>
+    fetch(`${API_BASE}${path}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+  let response = await send(getToken());
+  if (response.status === 401) {
+    const token = await refreshAccessToken();
+    if (token) response = await send(token);
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({ detail: response.statusText }));
+    throw new AdminApiError(body.detail || "Download failed", response.status);
+  }
+  const name =
+    response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1] ??
+    "export.csv";
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 // ---------------------------------------------------------------------------
 // Auth
 // ---------------------------------------------------------------------------
@@ -214,6 +240,83 @@ export async function getPlatformTimeseries(
 // Demo analytics
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Insights (overview) and search
+// ---------------------------------------------------------------------------
+
+export interface InsightsSummary {
+  range_days: number;
+  signups: {
+    today: number;
+    last_7d: number;
+    prev_7d: number;
+    last_30d: number;
+    total: number;
+  };
+  signup_series: {
+    date: string;
+    email: number;
+    google: number;
+    github: number;
+    total: number;
+  }[];
+  funnel: {
+    signed_up: number;
+    confirmed: number;
+    sent_data: number;
+    active_7d: number;
+  };
+  activity: {
+    sending_data_7d: number;
+    sending_data_30d: number;
+    signed_in_7d: number;
+  };
+  attention: {
+    open_feedback: number;
+    failed_emails_7d: number;
+    failed_events_24h: number;
+    suspicious_ips_7d: number;
+  };
+  recent_signups: {
+    id: string;
+    email: string;
+    name: string | null;
+    method: SignupMethod;
+    email_verified: boolean;
+    is_active: boolean;
+    has_data: boolean;
+    created_at: string | null;
+  }[];
+}
+
+export async function getInsightsSummary(range = "30d"): Promise<InsightsSummary> {
+  return request(`/v1/admin/insights/summary?range=${range}`);
+}
+
+export interface SearchResults {
+  users: {
+    id: string;
+    email: string;
+    name: string | null;
+    is_active: boolean;
+    is_deleted: boolean;
+    email_verified: boolean;
+  }[];
+  projects: {
+    id: string;
+    name: string;
+    owner_email: string | null;
+    is_active: boolean;
+  }[];
+}
+
+export async function adminSearch(
+  q: string,
+  signal?: AbortSignal,
+): Promise<SearchResults> {
+  return request(`/v1/admin/search?q=${encodeURIComponent(q)}`, { signal });
+}
+
 export interface DemoStats {
   total_sessions: number;
   sessions_24h: number;
@@ -259,8 +362,18 @@ export interface AdminUser {
   milestone_badge: string | null;
   created_at: string | null;
   last_login_at: string | null;
+  last_active_at?: string | null;
+  is_deleted?: boolean;
   product_emails_opted_out?: boolean;
+  /** How the account signed up. */
+  method?: SignupMethod;
+  has_password?: boolean;
+  signup_ip?: string | null;
+  /** Across the projects the user owns. */
+  usage?: { events: number; cost: number; last_event_at: string | null };
 }
+
+export type SignupMethod = "email" | "google" | "github";
 
 export interface UserListResponse {
   items: AdminUser[];
@@ -269,16 +382,16 @@ export interface UserListResponse {
   offset: number;
 }
 
-export async function listUsers(params: {
+export interface UserFilters {
   search?: string;
   is_active?: boolean;
   is_superuser?: boolean;
   email_verified?: boolean;
-  limit?: number;
-  offset?: number;
-  sort?: string;
-  order?: string;
-}): Promise<UserListResponse> {
+  method?: SignupMethod;
+  has_data?: boolean;
+}
+
+function userFilterQuery(params: UserFilters): URLSearchParams {
   const qs = new URLSearchParams();
   if (params.search) qs.set("search", params.search);
   if (params.is_active !== undefined)
@@ -287,11 +400,40 @@ export async function listUsers(params: {
     qs.set("is_superuser", String(params.is_superuser));
   if (params.email_verified !== undefined)
     qs.set("email_verified", String(params.email_verified));
+  if (params.method) qs.set("method", params.method);
+  if (params.has_data !== undefined) qs.set("has_data", String(params.has_data));
+  return qs;
+}
+
+export async function listUsers(
+  params: UserFilters & {
+    limit?: number;
+    offset?: number;
+    sort?: string;
+    order?: string;
+  },
+): Promise<UserListResponse> {
+  const qs = userFilterQuery(params);
   if (params.limit) qs.set("limit", String(params.limit));
   if (params.offset) qs.set("offset", String(params.offset));
   if (params.sort) qs.set("sort", params.sort);
   if (params.order) qs.set("order", params.order);
   return request(`/v1/admin/users?${qs.toString()}`);
+}
+
+/** Download the filtered user list as a CSV file. */
+export async function exportUsersCsv(params: UserFilters): Promise<void> {
+  await download(`/v1/admin/users/export?${userFilterQuery(params).toString()}`);
+}
+
+export async function bulkUpdateUsers(
+  userIds: string[],
+  action: "disable" | "enable",
+): Promise<{ changed: number; skipped: number }> {
+  return request("/v1/admin/users/bulk", {
+    method: "POST",
+    body: JSON.stringify({ user_ids: userIds, action }),
+  });
 }
 
 export interface UserDetail {

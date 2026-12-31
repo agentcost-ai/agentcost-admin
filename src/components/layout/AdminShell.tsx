@@ -20,8 +20,10 @@ import {
   Play,
   Menu,
   X,
+  Search,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { CommandPalette } from "@/components/layout/CommandPalette";
 
 const NAV_SECTIONS = [
   {
@@ -60,11 +62,26 @@ export default function AdminShell({
   const pathname = usePathname();
   const { user, logout } = useAdminAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
 
   // Close the mobile drawer whenever the route changes.
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
+
+  // Ctrl+K (Cmd+K on a Mac) opens search from anywhere.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((open) => !open);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const pages = NAV_SECTIONS.flatMap((section) => section.items);
 
   return (
     <div className="flex h-dvh overflow-hidden">
@@ -105,6 +122,20 @@ export default function AdminShell({
             className="flex lg:hidden h-9 w-9 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-800/60 hover:text-zinc-200"
           >
             <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Search */}
+        <div className="px-2 pt-3">
+          <button
+            onClick={() => setSearchOpen(true)}
+            className="flex w-full items-center gap-2 rounded-lg border border-zinc-800/70 bg-zinc-900/60 px-2.5 py-2 text-[13px] text-zinc-500 transition-colors hover:border-zinc-700 hover:text-zinc-300"
+          >
+            <Search className="w-3.5 h-3.5" />
+            <span className="flex-1 text-left">Search</span>
+            <kbd className="hidden lg:block rounded border border-zinc-700/80 px-1 text-[10px] text-zinc-500">
+              Ctrl K
+            </kbd>
           </button>
         </div>
 
@@ -183,10 +214,19 @@ export default function AdminShell({
               AgentCost
             </span>
           </div>
+          <button
+            onClick={() => setSearchOpen(true)}
+            aria-label="Search"
+            className="ml-auto flex h-10 w-10 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200"
+          >
+            <Search className="w-4 h-4" />
+          </button>
         </header>
 
         <main className="flex-1 overflow-y-auto bg-zinc-950">{children}</main>
       </div>
+
+      <CommandPalette open={searchOpen} onClose={() => setSearchOpen(false)} pages={pages} />
     </div>
   );
 }
