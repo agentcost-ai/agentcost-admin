@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import { getAdminAuditLog, type AdminAuditEntry } from "@/lib/api";
-import { timeAgo } from "@/lib/utils";
+import { formatDateTime, timeAgo } from "@/lib/utils";
 import {
   PageHeader,
   Badge,
@@ -13,45 +14,63 @@ import {
   LoadingState,
   EmptyState,
   Pagination,
+  FilterSelect,
 } from "@/components/ui/shared";
 
-const ACTION_TYPE_LABELS: Record<string, string> = {
-  user_updated: "User Updated",
-  user_disabled: "User Disabled",
-  user_deleted: "User Deleted",
-  sessions_revoked: "Sessions Revoked",
-  admin_notes_updated: "Admin Notes Updated",
-  email_sent: "Email Sent",
-  project_frozen: "Project Frozen",
-  project_resumed: "Project Resumed",
-  project_key_rotated: "API Key Rotated",
-  project_key_revoked: "API Key Revoked",
-  feedback_updated: "Feedback Updated",
+const ACTION_LABELS: Record<string, string> = {
+  user_updated: "Account updated",
+  user_disabled: "Account disabled",
+  user_soft_deleted: "Account scheduled for deletion",
+  user_deleted: "Account deleted",
+  sessions_revoked: "Signed out everywhere",
+  session_revoked: "Signed out of one session",
+  admin_notes_updated: "Internal notes updated",
+  email_sent: "Direct email sent",
+  email_verified_by_admin: "Email confirmed by admin",
+  verification_deadline_extended: "Confirmation deadline extended",
+  outreach_sent: "Lifecycle email sent",
+  outreach_settings_updated: "Lifecycle settings changed",
+  outreach_campaign_updated: "Lifecycle email edited",
+  outreach_campaign_reset: "Lifecycle email reset",
+  project_key_rotated: "API key replaced",
+  project_key_revoked: "API key revoked",
+  feedback_updated: "Feedback updated",
+  model_pricing_updated: "Model price edited",
+  model_pricing_bulk_updated: "Model prices edited",
+  pricing_sync: "Prices synced",
 };
 
-const TARGET_TYPE_VARIANTS: Record<
-  string,
-  "info" | "warning" | "success" | "danger" | "default"
-> = {
-  user: "info",
-  project: "warning",
-  feedback: "success",
-  system: "danger",
+const TARGET_LABELS: Record<string, string> = {
+  user: "User",
+  project: "Project",
+  feedback: "Feedback",
+  pricing: "Pricing",
+  outreach: "Lifecycle emails",
+  system: "System",
+};
+
+const TARGET_LINKS: Record<string, (id: string) => string> = {
+  user: (id) => `/users/${id}`,
+  project: (id) => `/projects/${id}`,
 };
 
 function actionLabel(type: string): string {
-  return ACTION_TYPE_LABELS[type] ?? type.replace(/_/g, " ");
+  const label = ACTION_LABELS[type];
+  if (label) return label;
+  const text = type.replace(/_/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+type Target = "" | keyof typeof TARGET_LABELS;
 
 export default function AuditLogPage() {
   const [items, setItems] = useState<AdminAuditEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [offset, setOffset] = useState(0);
-  const limit = 50;
-
   const [actionFilter, setActionFilter] = useState("");
-  const [targetFilter, setTargetFilter] = useState("");
+  const [targetFilter, setTargetFilter] = useState<Target>("");
+  const limit = 50;
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -64,8 +83,9 @@ export default function AuditLogPage() {
       });
       setItems(res.items);
       setTotal(res.total);
-    } catch (err) {
-      console.error("Failed to load audit log:", err);
+    } catch {
+      setItems([]);
+      setTotal(0);
     } finally {
       setLoading(false);
     }
@@ -75,118 +95,87 @@ export default function AuditLogPage() {
     fetchData();
   }, [fetchData]);
 
-  useEffect(() => {
-    setOffset(0);
-  }, [actionFilter, targetFilter]);
-
   return (
     <div className="p-4 sm:p-6 max-w-350">
       <PageHeader
-        title="Audit Log"
-        description="Immutable record of all admin operations"
+        title="Audit log"
+        description="Every admin action and automatic account change, newest first. Entries can't be edited or removed."
       />
 
-      {/* Filters */}
       <div className="flex flex-wrap items-center gap-2 mb-4">
-        <select
+        <FilterSelect
+          label="Target"
           value={targetFilter}
-          onChange={(e) => setTargetFilter(e.target.value)}
-          className="max-w-full px-3 py-2 text-sm bg-zinc-900/80 border border-zinc-800 rounded-lg text-zinc-200 focus:outline-none focus:border-blue-500/50"
-        >
-          <option value="">All targets</option>
-          <option value="user">User</option>
-          <option value="project">Project</option>
-          <option value="feedback">Feedback</option>
-          <option value="system">System</option>
-        </select>
-        <select
+          onChange={(v) => {
+            setTargetFilter(v);
+            setOffset(0);
+          }}
+          options={[
+            { value: "" as Target, label: "Anything" },
+            ...Object.entries(TARGET_LABELS).map(([value, label]) => ({ value: value as Target, label })),
+          ]}
+        />
+        <FilterSelect
+          label="Action"
           value={actionFilter}
-          onChange={(e) => setActionFilter(e.target.value)}
-          className="max-w-full px-3 py-2 text-sm bg-zinc-900/80 border border-zinc-800 rounded-lg text-zinc-200 focus:outline-none focus:border-blue-500/50"
-        >
-          <option value="">All actions</option>
-          {Object.entries(ACTION_TYPE_LABELS).map(([key, label]) => (
-            <option key={key} value={key}>
-              {label}
-            </option>
-          ))}
-        </select>
+          onChange={(v) => {
+            setActionFilter(v);
+            setOffset(0);
+          }}
+          options={[
+            { value: "", label: "All actions" },
+            ...Object.entries(ACTION_LABELS)
+              .sort(([, a], [, b]) => a.localeCompare(b))
+              .map(([value, label]) => ({ value, label })),
+          ]}
+        />
       </div>
 
-      {/* Table */}
-      {loading ? (
+      {loading && !items.length ? (
         <LoadingState />
       ) : items.length === 0 ? (
-        <EmptyState message="No audit log entries match the current filters." />
+        <EmptyState message="No entries match these filters." />
       ) : (
         <DataTable>
           <Thead>
             <tr>
-              <Th>Timestamp</Th>
+              <Th>When</Th>
               <Th>Action</Th>
               <Th>Target</Th>
-              <Th>Admin</Th>
+              <Th>By</Th>
               <Th>Details</Th>
-              <Th>IP</Th>
             </tr>
           </Thead>
           <tbody>
             {items.map((entry) => (
-              <tr
-                key={entry.id}
-                className="hover:bg-zinc-800/20 transition-colors"
-              >
-                <Td className="text-xs text-zinc-500 whitespace-nowrap">
-                  {timeAgo(entry.created_at)}
+              <tr key={entry.id} className="align-top hover:bg-zinc-800/20 transition-colors">
+                <Td className="whitespace-nowrap text-xs text-zinc-400">
+                  <span title={formatDateTime(entry.created_at)}>{timeAgo(entry.created_at)}</span>
                 </Td>
-                <Td>
-                  <span className="text-sm text-zinc-200">
-                    {actionLabel(entry.action_type)}
-                  </span>
+                <Td className="text-sm text-zinc-200">{actionLabel(entry.action_type)}</Td>
+                <Td className="max-w-64">
+                  <TargetCell entry={entry} />
                 </Td>
-                <Td>
-                  {entry.target_type && (
-                    <div className="flex items-center gap-1.5">
-                      <Badge
-                        variant={
-                          TARGET_TYPE_VARIANTS[entry.target_type] ?? "default"
-                        }
-                      >
-                        {entry.target_type}
-                      </Badge>
-                      {entry.target_id && (
-                        <span className="font-mono text-[11px] text-zinc-500">
-                          {entry.target_id.slice(0, 8)}...
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </Td>
-                <Td className="text-xs text-zinc-400">
-                  {entry.admin_email || "--"}
-                </Td>
-                <Td>
-                  {entry.details && Object.keys(entry.details).length > 0 ? (
-                    <DetailsCell details={entry.details} />
+                <Td className="whitespace-nowrap text-xs">
+                  {entry.admin_email ? (
+                    <span className="text-zinc-300">{entry.admin_email}</span>
                   ) : (
-                    <span className="text-xs text-zinc-600">--</span>
+                    <Badge>Automatic</Badge>
+                  )}
+                  {entry.ip_address && (
+                    <div className="mt-0.5 font-mono text-[11px] text-zinc-600">{entry.ip_address}</div>
                   )}
                 </Td>
-                <Td className="text-xs text-zinc-600 font-mono">
-                  {entry.ip_address || "--"}
+                <Td className="max-w-96">
+                  <DetailsCell details={entry.details} />
                 </Td>
               </tr>
             ))}
           </tbody>
           <tfoot>
             <tr>
-              <td colSpan={6}>
-                <Pagination
-                  total={total}
-                  limit={limit}
-                  offset={offset}
-                  onPageChange={setOffset}
-                />
+              <td colSpan={5}>
+                <Pagination total={total} limit={limit} offset={offset} onPageChange={setOffset} />
               </td>
             </tr>
           </tfoot>
@@ -196,33 +185,62 @@ export default function AuditLogPage() {
   );
 }
 
-function DetailsCell({ details }: { details: Record<string, unknown> }) {
-  const [expanded, setExpanded] = useState(false);
-  const keys = Object.keys(details);
-  const preview = keys
-    .slice(0, 2)
-    .map((k) => `${k}: ${String(details[k])}`)
-    .join(", ");
-
-  if (keys.length <= 2 && preview.length < 60) {
-    return <span className="text-xs text-zinc-400 font-mono">{preview}</span>;
-  }
-
+function TargetCell({ entry }: { entry: AdminAuditEntry }) {
+  if (!entry.target_type) return <span className="text-xs text-zinc-600">--</span>;
+  const kind = TARGET_LABELS[entry.target_type] ?? entry.target_type;
+  const email = typeof entry.details?.email === "string" ? (entry.details.email as string) : null;
+  const text = email ?? (entry.target_id ? `${entry.target_id.slice(0, 8)}…` : null);
+  const link = entry.target_id ? TARGET_LINKS[entry.target_type]?.(entry.target_id) : undefined;
+  // Deleted accounts no longer have a page to open.
+  const gone = entry.action_type === "user_deleted";
   return (
-    <div>
-      <button
-        onClick={(e) => {
-          e.stopPropagation();
-          setExpanded(!expanded);
-        }}
-        className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
-      >
-        {expanded ? "Collapse" : `${keys.length} fields -- expand`}
-      </button>
-      {expanded && (
-        <pre className="mt-1 text-[11px] text-zinc-500 font-mono bg-zinc-900/50 rounded p-2 max-h-40 overflow-auto whitespace-pre-wrap break-all">
-          {JSON.stringify(details, null, 2)}
-        </pre>
+    <div className="min-w-0 text-xs">
+      <div className="text-[11px] uppercase tracking-wider text-zinc-500">{kind}</div>
+      {text &&
+        (link && !gone ? (
+          <Link href={link} className="block truncate text-zinc-300 hover:text-blue-300">
+            {text}
+          </Link>
+        ) : (
+          <span className="block truncate text-zinc-400">{text}</span>
+        ))}
+    </div>
+  );
+}
+
+/** Values in plain words: {old, new} becomes "old → new", booleans become yes/no. */
+function show(value: unknown): string {
+  if (value === null || value === undefined) return "none";
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  if (typeof value === "object") {
+    const v = value as Record<string, unknown>;
+    if ("old" in v && "new" in v) return `${show(v.old)} → ${show(v.new)}`;
+    return JSON.stringify(value);
+  }
+  return String(value);
+}
+
+const HIDDEN_DETAILS = new Set(["email", "actor"]);
+
+function DetailsCell({ details }: { details: Record<string, unknown> | null }) {
+  const [expanded, setExpanded] = useState(false);
+  const entries = Object.entries(details ?? {}).filter(([k]) => !HIDDEN_DETAILS.has(k));
+  if (entries.length === 0) return <span className="text-xs text-zinc-600">--</span>;
+  const visible = expanded ? entries : entries.slice(0, 3);
+  return (
+    <div className="space-y-0.5 text-xs">
+      {visible.map(([key, value]) => (
+        <div key={key} className="flex gap-1.5 min-w-0">
+          <span className="shrink-0 text-zinc-500">{key.replace(/_/g, " ")}:</span>
+          <span className="truncate text-zinc-300" title={show(value)}>
+            {show(value)}
+          </span>
+        </div>
+      ))}
+      {entries.length > 3 && (
+        <button onClick={() => setExpanded(!expanded)} className="text-blue-400 hover:text-blue-300">
+          {expanded ? "Show less" : `Show ${entries.length - 3} more`}
+        </button>
       )}
     </div>
   );

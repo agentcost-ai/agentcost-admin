@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
   getProjectDetail,
@@ -35,8 +36,12 @@ export default function ProjectDetailPage() {
     message: string;
     action: () => Promise<void>;
     variant?: "danger" | "primary";
+    confirmLabel?: string;
   }>({ open: false, title: "", message: "", action: async () => {} });
   const [modalLoading, setModalLoading] = useState(false);
+  // A replacement key, shown once so it can be passed to the owner.
+  const [newKey, setNewKey] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const loadProject = useCallback(async () => {
     setLoading(true);
@@ -99,12 +104,13 @@ export default function ProjectDetailPage() {
                 setModal({
                   open: true,
                   title: project.is_active
-                    ? "Freeze Ingestion"
-                    : "Resume Ingestion",
+                    ? "Pause ingestion"
+                    : "Resume ingestion",
                   message: project.is_active
-                    ? "Freeze this project? SDK will receive 403 errors."
-                    : "Resume ingestion for this project?",
+                    ? "This project stops accepting events. Its agents keep running, but AgentCost refuses their events and records nothing until you resume."
+                    : "This project starts accepting events again.",
                   variant: project.is_active ? "danger" : "primary",
+                  confirmLabel: project.is_active ? "Pause" : "Resume",
                   action: async () => {
                     await updateProject(projectId, {
                       is_active: !project.is_active,
@@ -120,7 +126,7 @@ export default function ProjectDetailPage() {
             >
               {project.is_active ? (
                 <>
-                  <Pause className="w-3 h-3" /> Freeze
+                  <Pause className="w-3 h-3" /> Pause
                 </>
               ) : (
                 <>
@@ -132,27 +138,31 @@ export default function ProjectDetailPage() {
               onClick={() =>
                 setModal({
                   open: true,
-                  title: "Rotate API Key",
+                  title: "Replace API key",
                   message:
-                    "Generate a new key? The current one becomes invalid immediately.",
+                    "The current key stops working immediately. The new key is shown once, for you to pass to the owner securely. The owner can also create a new key in their dashboard.",
                   variant: "danger",
+                  confirmLabel: "Replace key",
                   action: async () => {
-                    await rotateProjectKey(projectId);
+                    const result = await rotateProjectKey(projectId);
+                    setCopied(false);
+                    setNewKey(result.new_api_key);
                   },
                 })
               }
               className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-zinc-400 border border-zinc-800 rounded hover:text-zinc-200 transition-colors"
             >
-              <RotateCw className="w-3 h-3" /> Rotate Key
+              <RotateCw className="w-3 h-3" /> Replace key
             </button>
             <button
               onClick={() =>
                 setModal({
                   open: true,
-                  title: "Revoke Key & Deactivate",
+                  title: "Revoke key and pause project",
                   message:
-                    "Revoke the key and deactivate this project entirely?",
+                    "For a leaked key or abuse. The key stops working permanently and the project is paused. To start again, resume the project and have the owner create a new key in their dashboard.",
                   variant: "danger",
+                  confirmLabel: "Revoke",
                   action: async () => {
                     await revokeProjectKey(projectId);
                   },
@@ -167,28 +177,46 @@ export default function ProjectDetailPage() {
       />
 
       <div className="flex flex-wrap items-center gap-2 mb-6">
-        <Badge variant={project.is_active ? "success" : "danger"}>
-          {project.is_active ? "Active" : "Frozen"}
+        <Badge variant={project.is_active ? "success" : "warning"}>
+          {project.is_active ? "Accepting events" : "Paused"}
         </Badge>
-        {project.key_prefix && (
-          <code className="text-[11px] text-zinc-500 bg-zinc-800/50 px-1.5 py-0.5 rounded break-all">
-            {project.key_prefix}
-          </code>
-        )}
       </div>
+
+      {newKey && (
+        <div className="mb-6 rounded-lg border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-xs">
+          <div className="mb-2 text-zinc-200">
+            New API key. It is shown only once; share it with the owner securely.
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <code className="rounded bg-zinc-900 px-2 py-1 font-mono text-zinc-100 break-all">{newKey}</code>
+            <button
+              onClick={async () => {
+                await navigator.clipboard.writeText(newKey);
+                setCopied(true);
+              }}
+              className="rounded-md border border-zinc-700 px-2 py-1 text-zinc-300 hover:text-zinc-100"
+            >
+              {copied ? "Copied" : "Copy"}
+            </button>
+            <button onClick={() => setNewKey(null)} className="px-2 py-1 text-zinc-500 hover:text-zinc-200">
+              Done
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
         <StatCard
-          label="Total Events"
+          label="Events"
           value={formatNumber(project.usage.total_events)}
         />
         <StatCard
-          label="Total Tokens"
+          label="Tokens"
           value={formatNumber(project.usage.total_tokens)}
         />
         <StatCard
-          label="Total Cost"
+          label="Spend tracked"
           value={formatCost(project.usage.total_cost)}
         />
         <StatCard label="Members" value={project.members.length} />
@@ -198,7 +226,7 @@ export default function ProjectDetailPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-6">
         <div className="border border-zinc-800/50 rounded-xl p-4 sm:p-5 bg-zinc-900/30">
           <div className="text-[11px] uppercase tracking-wider text-zinc-500 font-medium mb-3">
-            Project Info
+            Project details
           </div>
           <div className="space-y-1.5 text-sm">
             <div className="flex justify-between gap-3">
@@ -210,27 +238,32 @@ export default function ProjectDetailPage() {
             <div className="flex justify-between gap-3">
               <span className="text-zinc-500">Owner</span>
               <span className="text-zinc-300 min-w-0 text-right wrap-break-word">
-                {project.owner
-                  ? `${project.owner.email}${project.owner.name ? ` (${project.owner.name})` : ""}`
-                  : "--"}
+                {project.owner ? (
+                  <Link href={`/users/${project.owner.id}`} className="hover:text-blue-300">
+                    {project.owner.email}
+                    {project.owner.name ? ` (${project.owner.name})` : ""}
+                  </Link>
+                ) : (
+                  "No owner"
+                )}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-zinc-500">Key Created</span>
+              <span className="text-zinc-500">Created</span>
               <span className="text-zinc-300">
                 {formatDate(project.key_created_at)}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-zinc-500">First Event</span>
+              <span className="text-zinc-500">First event</span>
               <span className="text-zinc-300">
                 {formatDate(project.usage.first_event_at)}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-zinc-500">Last Ingestion</span>
+              <span className="text-zinc-500">Last event</span>
               <span className="text-zinc-300">
-                {timeAgo(project.usage.last_event_at)}
+                {project.usage.last_event_at ? timeAgo(project.usage.last_event_at) : "Never"}
               </span>
             </div>
           </div>
@@ -270,7 +303,7 @@ export default function ProjectDetailPage() {
                             : "default"
                       }
                     >
-                      {m.role}
+                      {m.role.charAt(0).toUpperCase() + m.role.slice(1)}
                     </Badge>
                   </Td>
                 </tr>
@@ -284,6 +317,7 @@ export default function ProjectDetailPage() {
         open={modal.open}
         title={modal.title}
         message={modal.message}
+        confirmLabel={modal.confirmLabel}
         confirmVariant={modal.variant}
         onConfirm={executeModal}
         onCancel={() => setModal((m) => ({ ...m, open: false }))}

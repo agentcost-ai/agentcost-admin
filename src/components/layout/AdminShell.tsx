@@ -32,14 +32,14 @@ const NAV_SECTIONS = [
     items: [
       { href: "/", label: "Overview", icon: LayoutDashboard },
       { href: "/analytics", label: "Analytics", icon: BarChart3 },
-      { href: "/demo-analytics", label: "Demo Funnel", icon: Play },
+      { href: "/demo-analytics", label: "Demo funnel", icon: Play },
     ],
   },
   {
     label: "Manage",
     items: [
       { href: "/users", label: "Users", icon: Users },
-      { href: "/lifecycle", label: "Lifecycle Emails", icon: MailCheck },
+      { href: "/lifecycle", label: "Lifecycle emails", icon: MailCheck },
       { href: "/projects", label: "Projects", icon: FolderKey },
       { href: "/pricing", label: "Pricing", icon: DollarSign },
       { href: "/feedback", label: "Feedback", icon: MessageSquare },
@@ -51,7 +51,7 @@ const NAV_SECTIONS = [
       { href: "/system", label: "System", icon: Activity },
       { href: "/security", label: "Security", icon: ShieldAlert },
       { href: "/incidents", label: "Incidents", icon: AlertTriangle },
-      { href: "/audit-log", label: "Audit Log", icon: ScrollText },
+      { href: "/audit-log", label: "Audit log", icon: ScrollText },
     ],
   },
 ];
@@ -192,7 +192,7 @@ export default function AdminShell({
             className="flex items-center gap-2 text-[11px] text-zinc-600 hover:text-zinc-300 transition-colors w-full px-0.5 py-2 lg:py-0"
           >
             <LogOut className="w-3 h-3" />
-            Sign Out
+            Sign out
           </button>
         </div>
       </aside>

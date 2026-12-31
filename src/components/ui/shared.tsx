@@ -174,9 +174,11 @@ export function PageHeader({ title, description, actions }: PageHeaderProps) {
 interface DataTableProps {
   children: ReactNode;
   className?: string;
+  /** Overrides the table's minimum width, e.g. "min-w-0" for narrow cards. */
+  tableClassName?: string;
 }
 
-export function DataTable({ children, className }: DataTableProps) {
+export function DataTable({ children, className, tableClassName }: DataTableProps) {
   return (
     <div
       className={cn(
@@ -185,7 +187,7 @@ export function DataTable({ children, className }: DataTableProps) {
       )}
     >
       <div className="max-w-full overflow-x-auto">
-        <table className="w-full min-w-150">{children}</table>
+        <table className={cn("w-full min-w-150", tableClassName)}>{children}</table>
       </div>
     </div>
   );

@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import {
   getFailedEvents,
   getFeedbackIncidents,
   type FailedEvent,
   type FeedbackIncident,
 } from "@/lib/api";
-import { formatDateTime, formatCost } from "@/lib/utils";
+import { formatDateTime, formatCost, timeAgo } from "@/lib/utils";
 import {
   PageHeader,
   DataTable,
@@ -64,17 +65,17 @@ export default function IncidentsPage() {
     <div className="p-4 sm:p-6 max-w-350">
       <PageHeader
         title="Incidents"
-        description="Failed events and user-reported issues"
+        description="Calls agents reported as failed, and problems users reported"
       />
 
       {/* Tabs */}
       <div className="flex items-center gap-0 mb-5 border-b border-zinc-800/50 overflow-x-auto">
         {(
           [
-            { key: "failed", label: "Failed Events", count: failedTotal },
+            { key: "failed", label: "Failed events", count: failedTotal },
             {
               key: "feedback",
-              label: "Feedback Reports",
+              label: "User reports",
               count: feedbackTotal,
             },
           ] as const
@@ -102,50 +103,52 @@ export default function IncidentsPage() {
         <LoadingState />
       ) : tab === "failed" ? (
         failedEvents.length === 0 ? (
-          <EmptyState message="No failed events found" />
+          <EmptyState message="No failed events. Every recorded call succeeded." />
         ) : (
           <DataTable>
             <Thead>
               <tr>
-                <Th>ID</Th>
+                <Th>When</Th>
                 <Th>Project</Th>
-                <Th>Model</Th>
                 <Th>Agent</Th>
+                <Th>Model</Th>
                 <Th>Error</Th>
-                <Th>Timestamp</Th>
               </tr>
             </Thead>
             <tbody>
               {failedEvents.map((e) => (
                 <tr key={e.id} className="hover:bg-zinc-800/30">
-                  <Td>
-                    <span className="font-mono text-[11px] text-zinc-400">
-                      #{typeof e.id === "string" ? e.id.substring(0, 8) : e.id}
-                    </span>
+                  <Td className="whitespace-nowrap text-xs text-zinc-400">
+                    <span title={formatDateTime(e.timestamp)}>{timeAgo(e.timestamp)}</span>
                   </Td>
-                  <Td className="text-xs text-zinc-300">{e.project_name}</Td>
-                  <Td>
-                    <span className="font-mono text-xs text-zinc-200">
-                      {e.model}
-                    </span>
+                  <Td className="text-xs">
+                    <Link href={`/projects/${e.project_id}`} className="text-zinc-300 hover:text-blue-300">
+                      {e.project_name}
+                    </Link>
                   </Td>
                   <Td className="text-xs text-zinc-400">
                     {e.agent_name || "--"}
                   </Td>
-                  <Td className="max-w-xs">
-                    <span className="text-xs text-red-400 truncate block">
-                      {e.error || "No error message"}
+                  <Td>
+                    <span className="font-mono text-xs text-zinc-300">
+                      {e.model}
                     </span>
                   </Td>
-                  <Td className="text-xs text-zinc-500">
-                    {e.timestamp ? formatDateTime(e.timestamp) : "--"}
+                  <Td className="max-w-md">
+                    {e.error ? (
+                      <span className="block truncate text-xs text-red-300" title={e.error}>
+                        {e.error}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-zinc-600">No message sent by the SDK</span>
+                    )}
                   </Td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr>
-                <td colSpan={6}>
+                <td colSpan={5}>
                   <Pagination
                     total={failedTotal}
                     limit={limit}
@@ -158,14 +161,13 @@ export default function IncidentsPage() {
           </DataTable>
         )
       ) : feedbackItems.length === 0 ? (
-        <EmptyState message="No feedback reports found" />
+        <EmptyState message="No user reports." />
       ) : (
         <DataTable>
           <Thead>
             <tr>
-              <Th>ID</Th>
               <Th>Type</Th>
-              <Th>Title</Th>
+              <Th>Report</Th>
               <Th>Status</Th>
               <Th>Priority</Th>
               <Th>Email</Th>
@@ -175,7 +177,6 @@ export default function IncidentsPage() {
           <tbody>
             {feedbackItems.map((f) => (
               <tr key={f.id} className="hover:bg-zinc-800/30">
-                <Td className="text-xs text-zinc-500 font-mono">#{f.id}</Td>
                 <Td>
                   <Badge
                     variant={
@@ -186,7 +187,7 @@ export default function IncidentsPage() {
                           : "default"
                     }
                   >
-                    {f.type}
+                    {humanize(f.type)}
                   </Badge>
                 </Td>
                 <Td className="max-w-sm">
@@ -209,7 +210,7 @@ export default function IncidentsPage() {
                           : "default"
                     }
                   >
-                    {f.status || "open"}
+                    {humanize(f.status || "open")}
                   </Badge>
                 </Td>
                 <Td>
@@ -222,21 +223,21 @@ export default function IncidentsPage() {
                           : "default"
                     }
                   >
-                    {f.priority || "normal"}
+                    {humanize(f.priority || "normal")}
                   </Badge>
                 </Td>
                 <Td className="text-xs text-zinc-400">
                   {f.user_email || "Anonymous"}
                 </Td>
-                <Td className="text-xs text-zinc-500">
-                  {f.created_at ? formatDateTime(f.created_at) : "--"}
+                <Td className="whitespace-nowrap text-xs text-zinc-500">
+                  <span title={formatDateTime(f.created_at)}>{timeAgo(f.created_at)}</span>
                 </Td>
               </tr>
             ))}
           </tbody>
           <tfoot>
             <tr>
-              <td colSpan={7}>
+              <td colSpan={6}>
                 <Pagination
                   total={feedbackTotal}
                   limit={limit}
@@ -250,4 +251,10 @@ export default function IncidentsPage() {
       )}
     </div>
   );
+}
+
+/** "bug_report" -> "Bug report". */
+function humanize(value: string): string {
+  const text = value.replace(/_/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

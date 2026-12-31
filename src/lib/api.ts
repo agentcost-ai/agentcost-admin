@@ -640,6 +640,7 @@ export interface AdminProject {
   description: string | null;
   is_active: boolean;
   key_prefix: string | null;
+  owner_id: string | null;
   owner_email: string | null;
   owner_name: string | null;
   created_at: string | null;
@@ -710,7 +711,7 @@ export async function updateProject(
 
 export async function rotateProjectKey(
   projectId: string,
-): Promise<{ id: string; key_prefix: string; message: string }> {
+): Promise<{ id: string; new_api_key: string; message: string }> {
   return request(`/v1/admin/projects/${projectId}/rotate-key`, {
     method: "POST",
   });

@@ -7,7 +7,7 @@ import {
   type SystemHealth,
   type IngestionStat,
 } from "@/lib/api";
-import { formatNumber, formatDateTime } from "@/lib/utils";
+import { formatNumber, formatDateTime, timeAgo } from "@/lib/utils";
 import {
   PageHeader,
   StatCard,
@@ -26,6 +26,7 @@ import {
   Tooltip,
   ResponsiveContainer,
   CartesianGrid,
+  Legend,
 } from "recharts";
 import { RefreshCw } from "lucide-react";
 
@@ -60,14 +61,19 @@ export default function SystemPage() {
     loadData();
   }
 
-  if (loading) return <LoadingState />;
+  if (loading)
+    return (
+      <div className="p-4 sm:p-6">
+        <LoadingState />
+      </div>
+    );
   if (!health) return null;
 
   return (
     <div className="p-4 sm:p-6 max-w-350">
       <PageHeader
-        title="System Monitoring"
-        description="Infrastructure health and ingestion metrics"
+        title="System"
+        description="Service health, database size and event ingestion"
         actions={
           <button
             onClick={refresh}
@@ -85,20 +91,29 @@ export default function SystemPage() {
       {/* Summary stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
         <StatCard
-          label="Events (24h)"
+          label="Events, 24 hours"
           value={formatNumber(health.ingestion.events_24h)}
+          sub={
+            health.ingestion.last_event_at
+              ? `Last received ${timeAgo(health.ingestion.last_event_at)}`
+              : "None received yet"
+          }
         />
         <StatCard
-          label="Errors (24h)"
+          label="Failed events, 24 hours"
           value={formatNumber(health.ingestion.errors_24h)}
+          sub="Calls agents reported as failed"
+          href="/incidents"
         />
         <StatCard
-          label="Error Rate (24h)"
+          label="Failure rate, 24 hours"
           value={`${health.ingestion.error_rate_24h.toFixed(2)}%`}
+          sub={rateLabel(health.ingestion.error_rate_24h)}
         />
         <StatCard
-          label="Pricing Models"
+          label="Models with prices"
           value={formatNumber(health.pricing.total_models)}
+          href="/pricing"
         />
       </div>
 
@@ -106,9 +121,9 @@ export default function SystemPage() {
       <div className="grid md:grid-cols-2 gap-6 mb-6">
         <div className="min-w-0">
           <h3 className="text-[11px] uppercase tracking-wider text-zinc-500 font-medium mb-3">
-            Table Row Counts
+            Rows per table
           </h3>
-          <DataTable>
+          <DataTable tableClassName="min-w-0">
             <Thead>
               <tr>
                 <Th>Table</Th>
@@ -116,7 +131,9 @@ export default function SystemPage() {
               </tr>
             </Thead>
             <tbody>
-              {Object.entries(health.database.tables).map(([table, count]) => (
+              {Object.entries(health.database.tables)
+                .sort(([, a], [, b]) => b - a)
+                .map(([table, count]) => (
                 <tr key={table} className="hover:bg-zinc-800/30">
                   <Td>
                     <span className="font-mono text-xs text-zinc-300">
@@ -134,7 +151,7 @@ export default function SystemPage() {
 
         <div className="min-w-0">
           <h3 className="text-[11px] uppercase tracking-wider text-zinc-500 font-medium mb-3">
-            Health Signals
+            Health
           </h3>
           <div className="space-y-2">
             <div className="flex items-center justify-between px-3 py-2.5 bg-zinc-900/30 border border-zinc-800/50 rounded-lg">
@@ -144,7 +161,7 @@ export default function SystemPage() {
                   health.status === "operational" ? "success" : "warning"
                 }
               >
-                {health.status}
+                {health.status.charAt(0).toUpperCase() + health.status.slice(1)}
               </Badge>
             </div>
             <div className="flex items-center justify-between px-3 py-2.5 bg-zinc-900/30 border border-zinc-800/50 rounded-lg">
@@ -155,25 +172,20 @@ export default function SystemPage() {
             </div>
             <div className="flex items-center justify-between gap-3 px-3 py-2.5 bg-zinc-900/30 border border-zinc-800/50 rounded-lg">
               <span className="text-xs text-zinc-400 shrink-0">
-                Last Event Ingested
+                Last event received
               </span>
-              <span className="text-xs text-zinc-300 font-mono text-right">
+              <span
+                className="text-xs text-zinc-300 text-right"
+                title={formatDateTime(health.ingestion.last_event_at)}
+              >
                 {health.ingestion.last_event_at
-                  ? formatDateTime(health.ingestion.last_event_at)
-                  : "None"}
+                  ? timeAgo(health.ingestion.last_event_at)
+                  : "None yet"}
               </span>
             </div>
             <div className="flex items-center justify-between px-3 py-2.5 bg-zinc-900/30 border border-zinc-800/50 rounded-lg">
-              <span className="text-xs text-zinc-400">Error Rate (24h)</span>
-              <Badge
-                variant={
-                  health.ingestion.error_rate_24h > 10
-                    ? "danger"
-                    : health.ingestion.error_rate_24h > 5
-                      ? "warning"
-                      : "success"
-                }
-              >
+              <span className="text-xs text-zinc-400">Failure rate, 24 hours</span>
+              <Badge variant={rateVariant(health.ingestion.error_rate_24h)}>
                 {health.ingestion.error_rate_24h.toFixed(2)}%
               </Badge>
             </div>
@@ -197,14 +209,16 @@ export default function SystemPage() {
       {ingestion.length > 0 && (
         <div>
           <h3 className="text-[11px] uppercase tracking-wider text-zinc-500 font-medium mb-3">
-            Ingestion Throughput
+            Events per day
           </h3>
           <div className="min-w-0 bg-zinc-900/30 border border-zinc-800/50 rounded-xl p-4 sm:p-5">
             <ResponsiveContainer width="100%" height={300}>
               <BarChart data={ingestion}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
+                <Legend iconType="circle" iconSize={7} wrapperStyle={{ fontSize: 11, color: "#a1a1aa" }} />
                 <XAxis
                   dataKey="date"
+                  tickFormatter={(v: string) => v.slice(5)}
                   tick={{ fill: "#71717a", fontSize: 11 }}
                   tickLine={false}
                   axisLine={{ stroke: "#27272a" }}
@@ -225,13 +239,13 @@ export default function SystemPage() {
                 />
                 <Bar
                   dataKey="total"
-                  name="Total Events"
+                  name="Received"
                   fill="#3b82f6"
                   radius={[2, 2, 0, 0]}
                 />
                 <Bar
                   dataKey="failed"
-                  name="Failed Events"
+                  name="Failed"
                   fill="#ef4444"
                   radius={[2, 2, 0, 0]}
                 />
@@ -242,4 +256,13 @@ export default function SystemPage() {
       )}
     </div>
   );
+}
+
+/** Agents report some failures themselves; above 1% is worth a look. */
+function rateVariant(rate: number): "success" | "warning" | "danger" {
+  return rate > 5 ? "danger" : rate > 1 ? "warning" : "success";
+}
+
+function rateLabel(rate: number): string {
+  return rate > 5 ? "High, check Incidents" : rate > 1 ? "Above normal" : "Normal";
 }

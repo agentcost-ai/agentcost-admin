@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import {
   getTopModels,
   getTopSpenders,
@@ -21,6 +22,7 @@ import {
   Td,
   Badge,
   LoadingState,
+  Segmented,
 } from "@/components/ui/shared";
 import {
   AreaChart,
@@ -30,12 +32,15 @@ import {
   Tooltip,
   ResponsiveContainer,
   CartesianGrid,
+  Legend,
 } from "recharts";
 
-const RANGE_OPTIONS = [
-  { label: "7d", value: "7d" },
-  { label: "30d", value: "30d" },
-  { label: "90d", value: "90d" },
+type Range = "7d" | "30d" | "90d";
+
+const RANGE_OPTIONS: { label: string; value: Range }[] = [
+  { label: "7 days", value: "7d" },
+  { label: "30 days", value: "30d" },
+  { label: "90 days", value: "90d" },
 ];
 
 const PROVIDER_COLORS = [
@@ -50,7 +55,7 @@ const PROVIDER_COLORS = [
 ];
 
 export default function AnalyticsPage() {
-  const [range, setRange] = useState("30d");
+  const [range, setRange] = useState<Range>("30d");
   const [topModels, setTopModels] = useState<TopModel[]>([]);
   const [topSpenders, setTopSpenders] = useState<TopSpender[]>([]);
   const [providerGrowth, setProviderGrowth] = useState<ProviderGrowthPoint[]>(
@@ -98,29 +103,20 @@ export default function AnalyticsPage() {
     (a.date as string).localeCompare(b.date as string),
   );
 
-  if (loading) return <LoadingState />;
+  if (loading && !costPerUser)
+    return (
+      <div className="p-4 sm:p-6">
+        <LoadingState />
+      </div>
+    );
 
   return (
     <div className="p-4 sm:p-6 max-w-350">
       <PageHeader
-        title="Platform Analytics"
-        description="Cross-tenant usage patterns and cost distribution"
+        title="Analytics"
+        description="Spend and usage across every customer's projects"
         actions={
-          <div className="flex items-center border border-zinc-800 rounded-lg overflow-hidden">
-            {RANGE_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                onClick={() => setRange(opt.value)}
-                className={`px-3 py-1.5 min-h-10 sm:min-h-0 text-xs transition-colors ${
-                  range === opt.value
-                    ? "bg-blue-500/15 text-blue-400"
-                    : "text-zinc-500 hover:text-zinc-300"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <Segmented label="Date range" options={RANGE_OPTIONS} value={range} onChange={setRange} />
         }
       />
 
@@ -128,16 +124,20 @@ export default function AnalyticsPage() {
       {costPerUser && (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 mb-6">
           <StatCard
-            label="Total Platform Cost"
+            label="Spend tracked"
             value={formatCost(costPerUser.total_cost)}
+            sub="LLM spend recorded in this period"
           />
           <StatCard
-            label="Active Users"
+            label="Customers sending data"
             value={formatNumber(costPerUser.unique_users)}
+            sub="Owners of projects with events"
+            href="/users?usage=has_data"
           />
           <StatCard
-            label="Avg Cost / User"
+            label="Average per customer"
             value={formatCost(costPerUser.avg_cost_per_user)}
+            sub="Spend tracked ÷ customers sending data"
           />
         </div>
       )}
@@ -146,14 +146,17 @@ export default function AnalyticsPage() {
       {growthChartData.length > 0 && (
         <div className="mb-6">
           <h3 className="text-[11px] uppercase tracking-wider text-zinc-500 font-medium mb-3">
-            Provider Usage Over Time
+            Calls per provider
           </h3>
           <div className="min-w-0 bg-zinc-900/30 border border-zinc-800/50 rounded-xl p-4 sm:p-5">
             <ResponsiveContainer width="100%" height={280}>
               <AreaChart data={growthChartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
+                <Legend iconType="circle" iconSize={7} wrapperStyle={{ fontSize: 11, color: "#a1a1aa" }} />
                 <XAxis
                   dataKey="date"
+                  tickFormatter={(v: string) => v.slice(5)}
+                  minTickGap={16}
                   tick={{ fill: "#71717a", fontSize: 11 }}
                   tickLine={false}
                   axisLine={{ stroke: "#27272a" }}
@@ -193,9 +196,9 @@ export default function AnalyticsPage() {
       <div className="grid lg:grid-cols-2 gap-6">
         <div className="min-w-0">
           <h3 className="text-[11px] uppercase tracking-wider text-zinc-500 font-medium mb-3">
-            Top Models by Usage
+            Top models
           </h3>
-          <DataTable>
+          <DataTable tableClassName="min-w-0">
             <Thead>
               <tr>
                 <Th>#</Th>
@@ -221,7 +224,7 @@ export default function AnalyticsPage() {
                   <Td className="text-right font-mono text-xs">
                     {formatNumber(m.tokens)}
                   </Td>
-                  <Td className="text-right font-mono text-xs text-emerald-400">
+                  <Td className="text-right font-mono text-xs text-zinc-100">
                     {formatCost(m.cost)}
                   </Td>
                   <Td className="text-right font-mono text-xs text-zinc-400">
@@ -242,9 +245,9 @@ export default function AnalyticsPage() {
 
         <div className="min-w-0">
           <h3 className="text-[11px] uppercase tracking-wider text-zinc-500 font-medium mb-3">
-            Top Spenders
+            Top projects by spend
           </h3>
-          <DataTable>
+          <DataTable tableClassName="min-w-0">
             <Thead>
               <tr>
                 <Th>#</Th>
@@ -259,15 +262,15 @@ export default function AnalyticsPage() {
                 <tr key={i} className="hover:bg-zinc-800/30">
                   <Td className="text-zinc-500 text-xs">{i + 1}</Td>
                   <Td>
-                    <span className="text-xs text-zinc-200">
+                    <Link href={`/projects/${s.project_id}`} className="text-xs text-zinc-200 hover:text-blue-300">
                       {s.project_name}
-                    </span>
+                    </Link>
                   </Td>
                   <Td className="text-xs text-zinc-400">{s.owner_email}</Td>
                   <Td className="text-right font-mono text-xs">
                     {formatNumber(s.calls)}
                   </Td>
-                  <Td className="text-right font-mono text-xs text-emerald-400">
+                  <Td className="text-right font-mono text-xs text-zinc-100">
                     {formatCost(s.cost)}
                   </Td>
                 </tr>
